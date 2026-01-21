@@ -1,26 +1,8 @@
-uniform_float fogNearCell {
-    default = 0.0;
-    min = 0;
-    max = 256;
-    step = 1;
-    display_name = "Fog Near";
-    description = "A";
-}
-
-uniform_float fogFarPull {
-    default = 0.0;
-    min = 0;
-    max = 256;
-    step = 1;
-    display_name = "Fog Far";
-    description = "A";
-}
-
 uniform_vec3 fogColor {
 	default = vec3(0,0,1);
     min = vec3(0,0,0);
     max = vec3(1,1,1);
-    step = 0.01;
+    step = 0.001;
     description = "Fog Color";
 }
 
@@ -30,6 +12,82 @@ uniform_float sunFalloff {
     max = 5;
     step = 0.05;
     display_name = "Sun Falloff";
+    description = "A";
+}
+
+uniform_float fogDensityCellGround {
+    default = 0.0;
+    min = 0;
+    max = 4;
+    step = 0.01;
+    display_name = "Fog Density Ground";
+    description = "A";
+}
+
+
+uniform_float fogHeightCellGround {
+    default = 0.0;
+    min = 0.0001;
+    max = 50;
+    step = 0.1;
+    display_name = "Fog Height Ground";
+    description = "A";
+}
+
+uniform_float fogDensityCellLow {
+    default = 0.0;
+    min = 0;
+    max = 2;
+    step = 0.01;
+    display_name = "Fog Density Low";
+    description = "A";
+}
+
+
+uniform_float fogHeightCellLow {
+    default = 0.0;
+    min = 0.00001;
+    max = 10;
+    step = 0.05;
+    display_name = "Fog Height Low";
+    description = "A";
+}
+
+uniform_float fogDensityCellHigh {
+    default = 0.0;
+    min = 0;
+    max = 0.4;
+    step = 0.001;
+    display_name = "Fog Density High";
+    description = "A";
+}
+
+uniform_float fogHeightCellHigh {
+    default = 0.00001;
+    min = 0.00001;
+    max = 1;
+    step = 0.025;
+    display_name = "Fog Height High";
+    description = "A";
+}
+
+
+
+uniform_float outDensityMod {
+    default = 0.0;
+    min = 1;
+    max = 2;
+    step = 0.05;
+    display_name = "Out Scattering Mod";
+    description = "A";
+}
+
+uniform_float heightEyePosAdjust {
+    default = 0.0;
+    min = 0;
+    max = 0.8;
+    step = 0.025;
+    display_name = "High Eye Pos Adjust";
     description = "A";
 }
 
@@ -44,25 +102,54 @@ fragment main {
         return vec3(res.x, res.y, res.z);
     }
 	
-	void main() {
 	
-		vec3 viewRay = omw_GetWorldPosFromUV(omw_TexCoord) - omw.eyePos.xyz;
-		float viewDist = length(viewRay);
+	vec3 DoFog(vec3 eyePos, vec3 viewRay, vec3 inColor, vec3 fogColor, float density, float height) {
+		
+		float fogDensityAtViewHeight = exp(-eyePos.z*height);
+		float fogIntegral = length(viewRay) * fogDensityAtViewHeight;
+		
+		float t = height * viewRay.z;
+		fogIntegral *= (1.0 - exp(-t)) / t;
+		float inPercent = 1.0 - exp(-density * fogIntegral);
+		float outPercent = 1.0 - exp(-density * outDensityMod * fogIntegral);
+		
+		return inColor * (1 - outPercent) + fogColor * inPercent;
+	}
+	
+	void main() {
+		vec3 eyePos = omw.eyePos.xyz;
+		float heightLerpValue = clamp((eyePos.z + 32768) / 262144, 0, 1);
+		eyePos.z = mix(eyePos.z, eyePos.z * (1 - heightEyePosAdjust), heightLerpValue);
+		
+		vec3 viewRay = omw_GetWorldPosFromUV(omw_TexCoord) - eyePos;
 		vec3 viewDir = normalize(viewRay);
 		
 		float fogColorFactor = clamp((dot(viewDir, omw.sunPos.xyz) + 1) / sunFalloff, 0, 1);
 		vec3 fogMix = mix(hsv2rgb(fogColor), omw.sunColor.xyz, fogColorFactor);
 		
-	
-		float fogNear = fogNearCell * 8192;
-		float fogFar = omw.far - fogFarPull * 8192;
-		
+		float fogDensity = mix(fogDensityCellLow, fogDensityCellHigh, heightLerpValue) / 8192;
+		float fogHeight = mix(fogHeightCellLow, fogHeightCellHigh, heightLerpValue) / 8192;
+
 		vec3 inColor = omw_GetLastShader(omw_TexCoord).rgb;
+
+		if(omw_GetLinearDepth(omw_TexCoord) > omw.far - 1) {
+			float sky = clamp(viewDir.z + .2, 0, 1);
+			omw_FragColor.rgb = mix(mix(fogMix, vec3(1), 0.2), inColor, sky);
+			return;
+		}
 		
-		float fogPercent = clamp((viewDist - fogNear)/(fogFar - fogNear), 0, 1);
-		//fogPercent = (fogPercent + fogPercent * fogPercent) / 2;
+		float fogDensityGround = fogDensityCellGround / 8192;
+		float fogHeightGround = fogHeightCellGround / 8192;
+
 		
-		omw_FragColor.rgb = mix(inColor, fogMix, fogPercent);
+		inColor = DoFog(eyePos, viewRay, inColor, fogMix, fogDensity, fogHeight);
+		if(heightLerpValue < 1) {
+			inColor = DoFog(eyePos, viewRay, inColor, mix(fogMix, vec3(1), 0.2), mix(fogDensityGround, 0, heightLerpValue), fogHeightGround);
+		}
+
+		omw_FragColor.rgb = inColor;
+	
+		
 	}
 	
 }
