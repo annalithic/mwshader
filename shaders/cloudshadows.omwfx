@@ -1,0 +1,106 @@
+uniform_float cloudSpeed {
+    default = 0.0;
+    min = 0;
+    max = 100;
+    step = 1;
+    display_name = "Cloud Speed";
+    description = "A";
+}
+
+uniform_float cloudScale {
+    default = 8.0;
+    min = 1;
+    max = 256;
+    step = 0.5;
+    display_name = "Cloud Scale";
+    description = "A";
+}
+
+uniform_float cloudScale2 {
+    default = 8.0;
+    min = 1;
+    max = 256;
+    step = 0.5;
+    display_name = "Cloud Scale";
+    description = "A";
+}
+
+uniform_float cloudScale3 {
+    default = 8.0;
+    min = 1;
+    max = 256;
+    step = 0.5;
+    display_name = "Cloud Scale";
+    description = "A";
+}
+
+sampler_2d cloudShadowTex {
+    source = "shaders/textures/cloud_shadows.png";
+    wrap_s = repeat;
+    wrap_t = repeat;
+}
+
+
+fragment main {
+	omw_In vec2 omw_TexCoord;
+	
+	float calcLambert(vec3 viewNormal, vec3 lightDir, vec3 viewDir)
+	{
+		float lambert = dot(viewNormal, lightDir);
+
+		float eyeCosine = dot(viewNormal, viewDir);
+		if (lambert < 0.0)
+		{
+			return 0;
+		}
+		lambert *= clamp(-8.0 * (1.0 - 0.3) * eyeCosine + 1.0, 0.3, 1.0);
+		return lambert;
+	}
+	
+	void main() {
+		
+		vec3 inColor = omw_GetLastShader(omw_TexCoord).rgb;
+		vec3 worldPos = omw_GetWorldPosFromUV(omw_TexCoord);
+		vec3 sunPos = omw.sunVec.xyz * -1;
+		
+		float depth = omw_GetLinearDepth(omw_TexCoord);
+				
+		//if(omw_GetLinearDepth(omw_TexCoord) > 700000 || fract(worldPos.x / 16384) > 0.5) {
+		
+		if(omw_GetLinearDepth(omw_TexCoord) > omw.far - 1024) {
+			omw_FragColor.rgb = inColor;
+		} else {
+			
+			vec3 viewDir = normalize(worldPos - omw.eyePos.xyz);
+			float sunLevel = calcLambert(omw_GetNormalsWorldSpace(omw_TexCoord), sunPos , viewDir);
+			sunLevel = clamp(sunLevel, 0, 1);
+			
+			float cloudTime = fract(omw.simulationTime / 1000 * cloudSpeed);
+			
+			vec2 cloudUV = worldPos.xy / (8192 * cloudScale) + vec2(cloudTime * -5, cloudTime * -2);
+			float cloudCover = omw_Texture2D(cloudShadowTex, cloudUV).r;
+			
+			vec2 cloudUV2 = worldPos.xy / (8192 * cloudScale2) + vec2(cloudTime * -2, cloudTime * -1) + vec2(cloudCover * 0.02);
+			float cloudCover2 = omw_Texture2D(cloudShadowTex, cloudUV2).r;
+			cloudCover = clamp(cloudCover * cloudCover + cloudCover2, 0, 1);
+			
+			vec2 cloudUV3 = worldPos.xy / (8192 * cloudScale3) + vec2(cloudTime * -1, cloudTime);
+			float cloudCover3 = omw_Texture2D(cloudShadowTex, cloudUV3).r;
+			cloudCover = clamp(cloudCover - cloudCover3, 0, 1);
+			
+			vec3 sunlight = omw.sunColor.rgb * sunLevel * cloudCover;
+			vec3 ambient = omw.ambientColor.rgb;
+			
+			vec3 albedo = inColor / (ambient + sunlight);
+			
+			omw_FragColor.rgb = inColor - (sunlight * albedo);
+
+		}	
+	}
+	
+}
+
+technique {
+    passes = main;
+	pass_normals = true;
+}
