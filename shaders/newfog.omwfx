@@ -1,0 +1,72 @@
+uniform_float fogNearCell {
+    default = 0.0;
+    min = 0;
+    max = 256;
+    step = 1;
+    display_name = "Fog Near";
+    description = "A";
+}
+
+uniform_float fogFarPull {
+    default = 0.0;
+    min = 0;
+    max = 256;
+    step = 1;
+    display_name = "Fog Far";
+    description = "A";
+}
+
+uniform_vec3 fogColor {
+	default = vec3(0,0,1);
+    min = vec3(0,0,0);
+    max = vec3(1,1,1);
+    step = 0.01;
+    description = "Fog Color";
+}
+
+uniform_float sunFalloff {
+    default = 0.0;
+    min = 0.05;
+    max = 5;
+    step = 0.05;
+    display_name = "Sun Falloff";
+    description = "A";
+}
+
+
+fragment main {
+	omw_In vec2 omw_TexCoord;
+	
+	vec3 hsv2rgb(vec3 hsv) {
+        vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+        vec3 p = abs(fract(hsv.xxx + K.xyz) * 6.0 - K.www);
+        vec3 res = hsv.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), hsv.y);
+        return vec3(res.x, res.y, res.z);
+    }
+	
+	void main() {
+	
+		vec3 viewRay = omw_GetWorldPosFromUV(omw_TexCoord) - omw.eyePos.xyz;
+		float viewDist = length(viewRay);
+		vec3 viewDir = normalize(viewRay);
+		
+		float fogColorFactor = clamp((dot(viewDir, omw.sunPos.xyz) + 1) / sunFalloff, 0, 1);
+		vec3 fogMix = mix(hsv2rgb(fogColor), omw.sunColor.xyz, fogColorFactor);
+		
+	
+		float fogNear = fogNearCell * 8192;
+		float fogFar = omw.far - fogFarPull * 8192;
+		
+		vec3 inColor = omw_GetLastShader(omw_TexCoord).rgb;
+		
+		float fogPercent = clamp((viewDist - fogNear)/(fogFar - fogNear), 0, 1);
+		//fogPercent = (fogPercent + fogPercent * fogPercent) / 2;
+		
+		omw_FragColor.rgb = mix(inColor, fogMix, fogPercent);
+	}
+	
+}
+
+technique {
+    passes = main;
+}
